@@ -1,0 +1,60 @@
+name: Prices
+
+# Every morning: builds the daily price files from MTGJSON (scripts/fetch-prices.mjs) and publishes them on
+# GitHub Pages, where the Cardfall app reads them. MTGJSON publishes once a day.
+
+on:
+  schedule:
+    - cron: '37 9 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Prices and price history (MTGJSON)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          node scripts/fetch-prices.mjs dist
+          cp site/index.html dist/
+          cat dist/v2/meta.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      # GitHub turns scheduled workflows off after 60 days without activity in a public repository; enabling the
+      # workflow again resets that timer.
+      - name: Keep the daily schedule alive
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/prices.yml/enable"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

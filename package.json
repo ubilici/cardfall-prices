@@ -1,0 +1,12 @@
+{
+  "name": "cardfall-prices",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "prices": "node scripts/fetch-prices.mjs"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
