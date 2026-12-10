@@ -5,7 +5,10 @@
 //                                           [--no-history]
 //
 // Output (prices in the site's currency: Cardmarket EUR, TCGplayer and Card Kingdom USD; NM):
-//   <outDir>/v2/meta.json      { date, count, generatedAt, history: { from, days } | null }
+//   <outDir>/v2/meta.json      { date, count, generatedAt, history: { from, days } | null,
+//                                fx: { date, base: 'EUR', rates: { USD, JPY, GBP, TRY, … } } | null }
+//                              fx: the European Central Bank's euro reference rates (scripts/lib/fx.mjs), for the
+//                              app's currency setting; the previous day's rates are kept when the ECB fails
 //   <outDir>/v2/<0-f>.json     { "<scryfallId>": { c, t, k, b: [normal, foil, etched], t7: [...], u: [...] } }
 //                              c Cardmarket, t TCGplayer, k Card Kingdom retail, b Card Kingdom buylist,
 //                              t7 TCGplayer 7 days ago, u Card Kingdom link codes (https://mtgjson.com/links/<code>)
@@ -24,6 +27,7 @@ import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, gunzipSync } from 'node:zlib';
+import { fetchRates } from './lib/fx.mjs';
 import { addDays, encodeHistoryRow, historyRow, mergeHistory, mergeRows, streamDataEntries, todayRow, trim, valueAt } from './lib/mtgjson-prices.mjs';
 
 const API = 'https://mtgjson.com/api/v5';
@@ -31,6 +35,8 @@ const UA = 'cardfall-price-sync (GitHub Actions)';
 const MIN_EXPECTED = 5000;
 const HISTORY_DAYS = 90;
 const HEX = '0123456789abcdef';
+/** The live meta.json: its exchange rates are kept when today's cannot be fetched. */
+const PUBLISHED_META = 'https://ubilici.github.io/cardfall-prices/v2/meta.json';
 
 const args = process.argv.slice(2);
 const flagsWithValue = ['--today', '--all', '--ids', '--urls'];
@@ -230,9 +236,14 @@ async function main() {
     }
   }
 
+  // ---- exchange rates (never fails the run)
+  console.log('Exchange rates (ECB)…');
+  const fx = await fetchRates({ previousUrl: PUBLISHED_META, ua: UA });
+  console.log(fx ? `Rates of ${fx.date}: ${Object.keys(fx.rates).length} currencies, 1 EUR = ${fx.rates.USD} USD = ${fx.rates.TRY} TRY` : '::warning::No exchange rates today');
+
   // ---- today files (v2)
   const v2bytes = writeShards(join(outDir, 'v2'), today, (sid) => sid[0].toLowerCase(), [...HEX]);
-  writeFileSync(join(outDir, 'v2', 'meta.json'), JSON.stringify({ date, count: today.size, generatedAt: new Date().toISOString(), history }));
+  writeFileSync(join(outDir, 'v2', 'meta.json'), JSON.stringify({ date, count: today.size, generatedAt: new Date().toISOString(), history, fx }));
   console.log(`Wrote today's prices of ${today.size} cards (${mb(v2bytes)}) in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
